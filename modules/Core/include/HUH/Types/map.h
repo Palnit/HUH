@@ -33,11 +33,10 @@ public:
     template<HUH::Hashable KeyTypeIt, typename ValueTypeIt>
     class Iterator {
     public:
-        explicit Iterator(Uint8* control, KeyTypeIt* keys, ValueTypeIt* values, size_t capacity, bool end = false)
+        explicit Iterator(Uint8* control, KeyTypeIt* keys, ValueTypeIt* values, size_t capacity)
             : m_control(control),
               m_keys(keys),
               m_values(values),
-              m_pair(end ? *(--m_keys) : *m_keys, end ? *(--m_values) : *m_values),
               m_capacity(capacity) {
             while (m_size != m_capacity
                    && (*m_control == static_cast<Uint8>(Map::SlotType::Empty)
@@ -50,21 +49,23 @@ public:
         }
 
         HUH_NODISCARD HUH_FORCE_INLINE const HUH::Pair<const KeyTypeIt&, ValueTypeIt&>& operator*() {
+            static HUH::Pair<const KeyTypeIt&, ValueTypeIt&> pair{*m_keys, *m_values};
             if (m_changed) {
-                m_pair.~Pair();
-                new (&m_pair) HUH::Pair<const KeyTypeIt&, ValueTypeIt&>{*m_keys, *m_values};
+                pair.~Pair();
+                new (&pair) HUH::Pair<const KeyTypeIt&, ValueTypeIt&>{*m_keys, *m_values};
                 m_changed = false;
             }
-            return m_pair;
+            return pair;
         }
 
         HUH_NODISCARD HUH_FORCE_INLINE const HUH::Pair<const KeyTypeIt&, ValueTypeIt&>* operator->() {
+            static HUH::Pair<const KeyTypeIt&, ValueTypeIt&> pair{*m_keys, *m_values};
             if (m_changed) {
-                m_pair.~Pair();
-                new (&m_pair) HUH::Pair<const KeyTypeIt&, ValueTypeIt&>{*m_keys, *m_values};
+                pair.~Pair();
+                new (&pair) HUH::Pair<const KeyTypeIt&, ValueTypeIt&>{*m_keys, *m_values};
                 m_changed = false;
             }
-            return &m_pair;
+            return &pair;
         }
 
         HUH_FORCE_INLINE Iterator& operator++() {
@@ -115,20 +116,22 @@ public:
         Uint8* m_control = nullptr;
         KeyTypeIt* m_keys = nullptr;
         ValueTypeIt* m_values = nullptr;
-        HUH::Pair<const KeyTypeIt&, ValueTypeIt&> m_pair{};
         size_t m_capacity = 0;
         size_t m_size = 0;
         bool m_changed = true;
     };
 
-    explicit Map(AllocatorType&& allocator = MallocAllocator()) : m_allocator(allocator) {}
+    explicit Map(AllocatorType&& allocator = MallocAllocator()) : m_allocator(std::move(allocator)) {}
 
     ~Map() {
+        if (m_control == nullptr) {
+            return;
+        }
         KeyType* key = m_keys;
         ValueType* value = m_values;
         for (const Uint8 *control = m_control, *controlEnd = m_control + m_capacity; control != controlEnd;
              ++control, ++key, ++value) {
-            if (*control == static_cast<Uint8>(SlotType::Empty)) {
+            if (*control & static_cast<Uint8>(SlotType::Empty)) {
                 continue;
             }
             DefaultDestruct(key);
@@ -147,96 +150,75 @@ public:
     ForwardIterator begin() { return ForwardIterator(m_control, m_keys, m_values, m_capacity); }
     ConstForwardIterator begin() const { return ConstForwardIterator(m_control, m_keys, m_values, m_capacity); }
     ForwardIterator end() {
-        return ForwardIterator(m_control + m_capacity, m_keys + m_capacity, m_values + m_capacity, m_capacity, true);
+        return ForwardIterator(m_control + m_capacity, m_keys + m_capacity, m_values + m_capacity, m_capacity);
+    }
+    ConstForwardIterator end() const {
+        return ConstForwardIterator(m_control + m_capacity, m_keys + m_capacity, m_values + m_capacity, m_capacity);
     }
 
     template<HUH::Constructable<KeyType> K, typename... V>
         requires(std::constructible_from<ValueType, V...>)
     void Add(K&& key, V&&... value) {
-        CheckAndReHash();
+        if (m_control == nullptr) {
+            CheckAndReHash();
+        }
 
         auto [h1, h2] = GetHash(key);
-        size_t group = HUH::FastRange(h1 << 7, m_groups);
-        for (size_t i = 0; i < m_groups; ++i) {
-            const auto offset = group * GroupWidth;
-            auto matches = MatchH2(offset, h2);
-            while (matches != 0) {
-                const size_t lane = std::countr_zero(matches);
 
-                const size_t index = offset + lane;
+        auto [index, found] = Probe(key, h1, h2);
 
-                if (m_keys[index] == key) {
-                    DefaultDestruct(m_values + index);
-                    (void)new (m_values + index) ValueType(std::forward<V>(value)...);
-                    return;
-                }
+        if (found) {
+            if constexpr (std::is_assignable_v<ValueType&, ValueType>) {
+                m_values[index] = ValueType(std::forward<V>(value)...);
+            } else {
+                DefaultDestruct(m_values + index);
 
-                matches &= matches - 1;
+                new (m_values + index) ValueType(std::forward<V>(value)...);
             }
 
-            const auto empties = MatchEmpty(group * GroupWidth);
-            if (empties != 0) {
-                const size_t lane = std::countr_zero(empties);
-                const size_t index = offset + lane;
-                m_control[index] = h2;
-                ++m_size;
-                (void)new (m_keys + index) KeyType(std::forward<K>(key));
-                (void)new (m_values + index) ValueType(std::forward<V>(value)...);
-                return;
-            }
-
-            ++group;
-            if (group >= m_groups) {
-                group = 0;
-            }
+            return;
         }
+
+        if (CheckAndReHash(index)) {
+            auto [index2, found2] = Probe(key, h1, h2);
+            index = index2;
+            found = found2;
+        }
+
+        assert(index != m_capacity);
+
+        InsertAt(index, h2, std::forward<K>(key), std::forward<V>(value)...);
     }
 
-    template<HUH::Constructable<KeyType> K, HUH::Constructable<ValueType> V>
-        requires(HUH::DefaultConstructable<ValueType>)
-    HUH_NODISCARD HUH_FORCE_INLINE ValueType& FindOrAdd(K&& key, V&& value = ValueType()) {
-        return FindOrAdd(std::forward<K>(key), std::forward<V>(value));
-    }
+    // template<HUH::Constructable<KeyType> K, HUH::Constructable<ValueType> V>
+    //     requires(HUH::DefaultConstructable<ValueType>)
+    // HUH_NODISCARD HUH_FORCE_INLINE ValueType& FindOrAdd(K&& key, V&& value = ValueType()) {
+    //     return FindOrAdd(std::forward<K>(key), std::forward<V>(value));
+    // }
 
     template<HUH::Constructable<KeyType> K, typename... V>
         requires(std::constructible_from<ValueType, V...>)
     HUH_NODISCARD HUH_FORCE_INLINE ValueType& FindOrAdd(K&& key, V&&... value) {
-        CheckAndReHash();
+        if (m_control == nullptr) {
+            CheckAndReHash();
+        }
 
         auto [h1, h2] = GetHash(key);
-        size_t group = HUH::FastRange(h1 << 7, m_groups);
-        for (size_t i = 0; i < m_groups; ++i) {
-            const auto offset = group * GroupWidth;
-            auto matches = MatchH2(offset, h2);
-            while (matches != 0) {
-                const size_t lane = std::countr_zero(matches);
 
-                const size_t index = offset + lane;
+        auto [index, found] = Probe(key, h1, h2);
 
-                if (m_keys[index] == key) {
-                    return *(m_values + index);
-                }
-
-                matches &= matches - 1;
-            }
-
-            const auto empties = MatchEmpty(group * GroupWidth);
-            if (empties != 0) {
-                const size_t lane = std::countr_zero(empties);
-                const size_t index = offset + lane;
-                m_control[index] = h2;
-                ++m_size;
-                (void)new (m_keys + index) KeyType(std::forward<K>(key));
-                (void)new (m_values + index) ValueType(std::forward<V>(value)...);
-                return *(m_values + index);
-            }
-
-            ++group;
-            if (group >= m_groups) {
-                group = 0;
-            }
+        if (found) {
+            return m_values[index];
         }
-        std::unreachable();
+
+        if (CheckAndReHash(index)) {
+            auto result = Probe(key, h1, h2);
+            index = result.first;
+        }
+
+        assert(index != m_capacity);
+
+        return InsertAt(index, h2, std::forward<K>(key), std::forward<V>(value)...);
     }
 
     template<HUH::Constructable<KeyType> K>
@@ -246,65 +228,35 @@ public:
         }
 
         auto [h1, h2] = GetHash(key);
-        size_t group = HUH::FastRange(h1 << 7, m_groups);
-        for (size_t i = 0; i < m_groups; ++i) {
-            const auto offset = group * GroupWidth;
-            auto matches = MatchH2(offset, h2);
-            while (matches != 0) {
-                const size_t lane = std::countr_zero(matches);
+        // Separate probe without tombstones ?
+        const auto [index, found] = Probe(key, h1, h2);
 
-                const size_t index = offset + lane;
-
-                if (m_keys[index] == key) {
-                    return m_values + index;
-                }
-
-                matches &= matches - 1;
-            }
-
-            ++group;
-            if (group >= m_groups) {
-                group = 0;
-            }
-        }
-
-        return nullptr;
+        return found ? m_values + index : nullptr;
     }
 
     template<HUH::Constructable<KeyType> K>
     HUH_FORCE_INLINE bool Remove(K&& key) {
-        auto [h1, h2] = GetHash(key);
-        size_t group = HUH::FastRange(h1 << 7, m_groups);
-        for (size_t i = 0; i < m_groups; ++i) {
-            const auto offset = group * GroupWidth;
-            auto matches = MatchH2(offset, h2);
-            while (matches != 0) {
-                const size_t lane = std::countr_zero(matches);
-
-                const size_t index = offset + lane;
-
-                if (m_keys[index] == key) {
-                    if (MatchEmpty(offset) != 0) {
-                        m_control[index] = static_cast<Uint8>(SlotType::Empty);
-                        DefaultDestruct(m_keys + index);
-                        DefaultDestruct(m_values + index);
-                        --m_size;
-                        return true;
-                    }
-                    m_control[index] = static_cast<Uint8>(SlotType::Tombstone);
-                    ++m_tombstones;
-                    return true;
-                }
-
-                matches &= matches - 1;
-            }
-
-            ++group;
-            if (group >= m_groups) {
-                group = 0;
-            }
+        if (IsEmpty()) {
+            return false;
         }
-        return false;
+
+        auto [h1, h2] = GetHash(key);
+        // Separate probe without tombstones ?
+        const auto [index, found] = Probe(key, h1, h2);
+
+        if (!found) {
+            return false;
+        }
+
+        m_control[index] = static_cast<Uint8>(SlotType::Tombstone);
+
+        DefaultDestruct(m_keys + index);
+        DefaultDestruct(m_values + index);
+
+        --m_size;
+        ++m_tombstones;
+
+        return true;
     }
 
     template<HUH::Constructable<KeyType> K>
@@ -320,12 +272,7 @@ public:
         return FindOrAdd(std::forward<K>(key));
     }
 
-    HUH_NODISCARD HUH_CONSTEXPR_FORCE bool IsEmpty() const {
-        if (m_control == nullptr) {
-            return true;
-        }
-        return false;
-    }
+    HUH_NODISCARD HUH_CONSTEXPR_FORCE bool IsEmpty() const { return m_size == 0; }
 
 private:
     HUH_NODISCARD HUH_CONSTEXPR_FORCE HUH::Pair<const Uint64, const Uint8> GetHash(const KeyType& key) {
@@ -334,42 +281,156 @@ private:
         return {hash & mask, static_cast<Uint8>(hash >> 57)};
     }
 
-    HUH_FORCE_INLINE void CheckAndReHash() {
-        if (m_control == nullptr) {
-            AllocateMemory<&Map::m_control>(GroupWidth);
-            std::memset(m_control, static_cast<Uint8>(SlotType::Empty), sizeof(Uint8) * GroupWidth);
-            AllocateMemory<&Map::m_values>(GroupWidth);
-            AllocateMemory<&Map::m_keys>(GroupWidth);
-            m_capacity = GroupWidth;
-            m_groups = 1;
+    HUH_NODISCARD HUH_FORCE_INLINE HUH::Pair<size_t, bool> Probe(const KeyType& key,
+                                                                 const Uint64 h1,
+                                                                 const Uint8 h2) const {
+        size_t group = HUH::FastRange(h1 << 7, m_groups);
+        size_t step = 0;
+
+        size_t firstTombstone = m_capacity;
+
+        for (size_t i = 0; i < m_groups; ++i) {
+            const size_t offset = group * GroupWidth;
+
+            auto [fingerprints, empties, tombstones] = MatchGroup(offset, h2);
+
+            while (fingerprints != 0) {
+                const size_t lane = std::countr_zero(fingerprints);
+                const size_t index = offset + lane;
+
+                if (m_keys[index] == key) {
+                    return {index, true};
+                }
+
+                fingerprints &= fingerprints - 1;
+            }
+
+            if (firstTombstone == m_capacity && tombstones != 0) {
+                firstTombstone = offset + std::countr_zero(tombstones);
+            }
+
+            if (empties != 0) {
+                const size_t index = firstTombstone != m_capacity ? firstTombstone : offset + std::countr_zero(empties);
+
+                return {index, false};
+            }
+
+            ++step;
+            group = (group + step) & (m_groups - 1);
         }
 
-        const auto limit = GetMaxLoad();
-        if (m_tombstones + m_size + 1 < limit) {
+        if (firstTombstone != m_capacity) {
+            return {firstTombstone, false};
+        }
+
+        return {m_capacity, false};
+    }
+
+    template<typename K, typename... V>
+    HUH_FORCE_INLINE ValueType& InsertAt(const size_t index, const Uint8 h2, K&& key, V&&... value) {
+        if (m_control[index] == static_cast<Uint8>(SlotType::Tombstone)) {
+
+            --m_tombstones;
+        }
+
+        (void)new (m_keys + index) KeyType(std::forward<K>(key));
+
+        (void)new (m_values + index) ValueType(std::forward<V>(value)...);
+
+        m_control[index] = h2;
+        ++m_size;
+
+        return m_values[index];
+    }
+
+    template<HUH::Constructable<KeyType> K, typename... V>
+        requires(std::constructible_from<ValueType, V...>)
+    void AddWithoutRehash(K&& key, V&&... value) {
+        auto [h1, h2] = GetHash(key);
+
+        const auto [index, found] = Probe(key, h1, h2);
+
+        if (found) {
+            DefaultDestruct(m_values + index);
+
+            (void)new (m_values + index) ValueType(std::forward<V>(value)...);
+
             return;
         }
-        auto oldCapacity = m_capacity;
-        m_capacity *= 2;
-        m_groups *= 2;
 
-        auto oldControl = m_control;
-        auto oldValues = m_values;
-        auto oldKeys = m_keys;
+        assert(index != m_capacity);
+
+        InsertAt(index, h2, std::forward<K>(key), std::forward<V>(value)...);
+    }
+
+    HUH_FORCE_INLINE bool CheckAndReHash(size_t insertionIndex = static_cast<size_t>(-1)) {
+        if (m_control == nullptr) {
+            AllocateMemory<&Map::m_control>(GroupWidth);
+
+            std::memset(m_control, static_cast<Uint8>(SlotType::Empty), sizeof(Uint8) * GroupWidth);
+
+            AllocateMemory<&Map::m_values>(GroupWidth);
+            AllocateMemory<&Map::m_keys>(GroupWidth);
+
+            m_capacity = GroupWidth;
+            m_groups = 1;
+
+            return true;
+        }
+
+        const size_t limit = GetMaxLoad();
+
+        const bool reusingTombstone =
+            insertionIndex < m_capacity && m_control[insertionIndex] == static_cast<Uint8>(SlotType::Tombstone);
+
+        const bool grow = m_size + 1 > limit;
+
+        const bool occupiedPressure = !reusingTombstone && m_size + m_tombstones + 1 > limit;
+
+        const bool cleanup = !reusingTombstone && ShouldCleanupTombstones();
+
+        if (!grow && !occupiedPressure && !cleanup) {
+            return false;
+        }
+
+        const size_t newCapacity = grow ? m_capacity * 2 : m_capacity;
+
+        Rehash(newCapacity);
+
+        return true;
+    }
+
+    HUH_FORCE_INLINE void Rehash(const size_t newCapacity) {
+        const size_t oldCapacity = m_capacity;
+
+        auto* oldControl = m_control;
+        auto* oldValues = m_values;
+        auto* oldKeys = m_keys;
+
+        m_capacity = newCapacity;
+        m_groups = newCapacity / GroupWidth;
 
         AllocateMemory<&Map::m_control>(m_capacity);
         std::memset(m_control, static_cast<Uint8>(SlotType::Empty), sizeof(Uint8) * m_capacity);
+
         AllocateMemory<&Map::m_values>(m_capacity);
         AllocateMemory<&Map::m_keys>(m_capacity);
 
-        m_size = 0, m_tombstones = 0;
+        m_size = 0;
+        m_tombstones = 0;
+
         KeyType* key = oldKeys;
         ValueType* value = oldValues;
+
         for (const Uint8 *control = oldControl, *controlEnd = oldControl + oldCapacity; control != controlEnd;
              ++control, ++key, ++value) {
-            if (*control >= static_cast<Uint8>(SlotType::Empty)) {
+
+            if (*control & static_cast<Uint8>(SlotType::Empty)) {
                 continue;
             }
-            Add(std::move(*key), std::move(*value));
+
+            AddWithoutRehash(std::move(*key), std::move(*value));
+
             DefaultDestruct(key);
             DefaultDestruct(value);
         }
@@ -379,31 +440,32 @@ private:
         m_allocator.Deallocate(oldKeys);
     }
 
-    HUH_NODISCARD HUH_FORCE_INLINE Uint16 MatchH2(const size_t group, const Uint8 h2) const {
-        const __m128i metadata = _mm_loadu_si128(reinterpret_cast<const __m128i*>(m_control + group));
+    HUH_NODISCARD HUH_FORCE_INLINE HUH::Tuple<Uint16, Uint16, Uint16> MatchGroup(const size_t offset,
+                                                                                 const Uint8 h2) const {
+        const __m128i metadata = _mm_loadu_si128(reinterpret_cast<const __m128i*>(m_control + offset));
 
         const __m128i fingerprint = _mm_set1_epi8(static_cast<char>(h2));
 
-        return static_cast<Uint16>(_mm_movemask_epi8(_mm_cmpeq_epi8(metadata, fingerprint)));
+        const __m128i empty = _mm_set1_epi8(static_cast<char>(SlotType::Empty));
+
+        const auto fingerprints = static_cast<Uint16>(_mm_movemask_epi8(_mm_cmpeq_epi8(metadata, fingerprint)));
+
+        const auto empties = static_cast<Uint16>(_mm_movemask_epi8(_mm_cmpeq_epi8(metadata, empty)));
+
+        const auto special = static_cast<Uint16>(_mm_movemask_epi8(metadata));
+
+        const auto tombstones = static_cast<Uint16>(special & ~empties);
+
+        return {fingerprints, empties, tombstones};
     }
 
-    HUH_NODISCARD HUH_FORCE_INLINE Uint16 MatchEmpty(const size_t group) const {
-        const __m128i metadata = _mm_loadu_si128(reinterpret_cast<const __m128i*>(m_control + group));
+    HUH_NODISCARD HUH_FORCE_INLINE bool ShouldCleanupTombstones() const {
+        const size_t threshold = m_capacity / 8 > GroupWidth ? m_capacity / 8 : GroupWidth;
 
-        const __m128i fingerprint = _mm_set1_epi8(static_cast<char>(SlotType::Empty));
-
-        return static_cast<Uint16>(_mm_movemask_epi8(_mm_cmpeq_epi8(metadata, fingerprint)));
+        return m_tombstones > threshold;
     }
 
-    HUH_NODISCARD HUH_FORCE_INLINE Uint16 MatchTombstone(const size_t group) const {
-        const __m128i metadata = _mm_loadu_si128(reinterpret_cast<const __m128i*>(m_control + group));
-
-        const __m128i fingerprint = _mm_set1_epi8(static_cast<char>(SlotType::Tombstone));
-
-        return static_cast<Uint16>(_mm_movemask_epi8(_mm_cmpeq_epi8(metadata, fingerprint)));
-    }
-
-    HUH_NODISCARD HUH_CONSTEXPR_FORCE size_t GetMaxLoad() const { return m_capacity - m_capacity * 0.125f; }
+    HUH_NODISCARD HUH_CONSTEXPR_FORCE size_t GetMaxLoad() const { return m_capacity - m_capacity / 8; }
 
     template<auto T>
         requires(IsMemberPtr<T>)

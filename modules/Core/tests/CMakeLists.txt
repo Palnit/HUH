@@ -2,6 +2,7 @@ set(TEST_SOURCES
         src/array_test.cpp
         src/pair_test.cpp
         src/tuple_test.cpp
+        src/map_test.cpp
 )
 
 add_executable(Core_module_Tests ${TEST_SOURCES})

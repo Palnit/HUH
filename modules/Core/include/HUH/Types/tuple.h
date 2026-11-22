@@ -395,7 +395,7 @@ struct Tuple : Private::TupleBase<std::make_integer_sequence<Uint64, sizeof...(T
     }
 
     template<HUH::Constructable<Types>... Args>
-    explicit Tuple(Args&&... args) : Super(std::forward<Args>(args)...) {}
+    Tuple(Args&&... args) : Super(std::forward<Args>(args)...) {}
 
     template<HUH::Constructable<Types>... Args>
     // NOLINTNEXTLINE(google-explicit-constructor)

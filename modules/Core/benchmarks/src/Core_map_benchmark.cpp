@@ -461,6 +461,189 @@ static void BM_FindMiss(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(count));
 }
 
+// -----------------------------------------------------------------------------
+// Replace the old ConfigureLookupCapacity / EffectiveLoadFactor helpers and
+// BM_FindHitAtLoad / BM_FindMissAtLoad / BM_InsertRemoveCycle with this block.
+//
+// These benchmarks are generic over Backend, Key, Value and LoadCapacity.
+// LoadCapacity is the final template parameter and is supplied from the
+// maxRange argument in REGISTER_ALL_BACKENDS.
+// -----------------------------------------------------------------------------
+
+template<Backend B, typename Key, typename Value>
+static void ConfigureLookupCapacity(MapType<B, Key, Value>& map, const std::size_t targetCapacity) {
+    if constexpr (B == Backend::StdUnorderedMap) {
+        // Use the same target maximum load as HUH::Map. The implementation may
+        // choose a bucket_count >= targetCapacity, so report its actual load
+        // factor separately below.
+        map.max_load_factor(0.875f);
+        map.rehash(targetCapacity);
+    } else {
+        // HUH::Map grows geometrically as elements are inserted. For the
+        // registered power-of-two target capacities and tested loads (50/75/85%),
+        // inserting count elements leaves it at targetCapacity.
+        // std::map has no bucket capacity; it uses the same element count so
+        // the workload size remains comparable.
+        (void)map;
+        (void)targetCapacity;
+    }
+}
+
+static std::size_t GetTargetCapacity(const benchmark::State& state) {
+    return std::max<std::size_t>(static_cast<std::size_t>(state.range(0)), 16);
+}
+
+// Successful lookups at a controlled nominal occupancy.
+// Template parameters: Backend, Key, Value, LoadCapacity.
+// Runtime argument: load percentage (50, 75, or 85).
+template<Backend B, typename Key, typename Value, std::size_t LoadPercent>
+static void BM_FindHitAtLoad(benchmark::State& state) {
+    static_assert(LoadPercent > 0 && LoadPercent <= 100);
+
+    const auto targetCapacity = GetTargetCapacity(state);
+    const auto count = targetCapacity * LoadPercent / 100;
+
+    std::vector<Key> keys;
+    keys.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        keys.emplace_back(MakeKey<Key>(i));
+    }
+    const auto order = MakeShuffledIndices(count);
+
+    MapType<B, Key, Value> map;
+    ConfigureLookupCapacity<B, Key, Value>(map, targetCapacity);
+    Populate<B, Key, Value>(map, keys);
+
+    state.counters["target_capacity"] = static_cast<double>(targetCapacity);
+    state.counters["target_load_percent"] = static_cast<double>(LoadPercent);
+    state.counters["nominal_occupancy"] = static_cast<double>(count) / static_cast<double>(targetCapacity);
+    if constexpr (B == Backend::StdUnorderedMap) {
+        state.counters["actual_bucket_load_factor"] = map.load_factor();
+        state.counters["bucket_count"] = static_cast<double>(map.bucket_count());
+    }
+
+    for (auto _ : state) {
+        std::size_t found = 0;
+        for (const auto index : order) {
+            Value* value = FindValue<B, Key, Value>(map, keys[index]);
+            found += value != nullptr;
+            benchmark::DoNotOptimize(value);
+        }
+        benchmark::DoNotOptimize(found);
+    }
+
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(count));
+}
+
+// Unsuccessful lookups at a controlled nominal occupancy.
+// Missing keys are generated before the timed loop and are disjoint from the
+// populated key range.
+template<Backend B, typename Key, typename Value, std::size_t LoadPercent>
+static void BM_FindMissAtLoad(benchmark::State& state) {
+    static_assert(LoadPercent > 0 && LoadPercent <= 100);
+
+    const auto targetCapacity = GetTargetCapacity(state);
+    const auto count = targetCapacity * LoadPercent / 100;
+
+    std::vector<Key> presentKeys;
+    std::vector<Key> missingKeys;
+    presentKeys.reserve(count);
+    missingKeys.reserve(count);
+
+    for (std::size_t i = 0; i < count; ++i) {
+        presentKeys.emplace_back(MakeKey<Key>(i));
+        missingKeys.emplace_back(MakeKey<Key>(i + targetCapacity + 0x100000u));
+    }
+    const auto order = MakeShuffledIndices(count);
+
+    MapType<B, Key, Value> map;
+    ConfigureLookupCapacity<B, Key, Value>(map, targetCapacity);
+    Populate<B, Key, Value>(map, presentKeys);
+
+    state.counters["target_capacity"] = static_cast<double>(targetCapacity);
+    state.counters["target_load_percent"] = static_cast<double>(LoadPercent);
+    state.counters["nominal_occupancy"] = static_cast<double>(count) / static_cast<double>(targetCapacity);
+    if constexpr (B == Backend::StdUnorderedMap) {
+        state.counters["actual_bucket_load_factor"] = map.load_factor();
+        state.counters["bucket_count"] = static_cast<double>(map.bucket_count());
+    }
+
+    for (auto _ : state) {
+        std::size_t found = 0;
+        for (const auto index : order) {
+            Value* value = FindValue<B, Key, Value>(map, missingKeys[index]);
+            found += value != nullptr;
+            benchmark::DoNotOptimize(value);
+        }
+        benchmark::DoNotOptimize(found);
+    }
+
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(count));
+}
+
+// Repeatedly remove one key set and insert an equally sized disjoint set, then
+// alternate back. The workload starts at 75% nominal occupancy. Setup and map
+// destruction are excluded from timing.
+template<Backend B, typename Key, typename Value, std::size_t LoadPercent>
+static void BM_InsertRemoveCycle(benchmark::State& state) {
+    static_assert(LoadPercent > 0 && LoadPercent <= 100);
+
+    constexpr std::size_t rounds = 4;
+
+    const auto targetCapacity = GetTargetCapacity(state);
+    const std::size_t count = targetCapacity * LoadPercent / 100;
+
+    std::vector<Key> keysA;
+    std::vector<Key> keysB;
+    keysA.reserve(count);
+    keysB.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        keysA.emplace_back(MakeKey<Key>(i));
+        keysB.emplace_back(MakeKey<Key>(i + targetCapacity + 0x200000u));
+    }
+    const auto order = MakeShuffledIndices(count);
+
+    state.counters["target_capacity"] = static_cast<double>(targetCapacity);
+    state.counters["target_load_percent"] = static_cast<double>(LoadPercent);
+    state.counters["nominal_occupancy"] = static_cast<double>(count) / static_cast<double>(targetCapacity);
+
+    for (auto _ : state) {
+        state.PauseTiming();
+        {
+            MapType<B, Key, Value> map;
+            ConfigureLookupCapacity<B, Key, Value>(map, targetCapacity);
+            Populate<B, Key, Value>(map, keysA);
+
+            state.ResumeTiming();
+
+            std::size_t erased = 0;
+            bool activeIsA = true;
+
+            for (std::size_t round = 0; round < rounds; ++round) {
+                const auto& removeKeys = activeIsA ? keysA : keysB;
+                const auto& insertKeys = activeIsA ? keysB : keysA;
+
+                for (const auto index : order) {
+                    erased += EraseKey<B, Key, Value>(map, removeKeys[index]);
+                }
+
+                for (const auto index : order) {
+                    InsertOrAssign<B, Key, Value>(map, insertKeys[index], MakeValue<Value>(index + round));
+                }
+
+                activeIsA = !activeIsA;
+            }
+
+            benchmark::DoNotOptimize(erased);
+            benchmark::DoNotOptimize(&map);
+            benchmark::ClobberMemory();
+            state.PauseTiming();
+        }// Destroy map while timing is paused.
+        state.ResumeTiming();
+    }
+
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(rounds * count * 2));
+}
 // Contains is measured separately from Find so the API-level cost is visible.
 template<Backend B, typename Key, typename Value>
 static void BM_ContainsHit(benchmark::State& state) {
@@ -610,16 +793,47 @@ static void BM_Iteration(benchmark::State& state) {
     BENCHMARK_TEMPLATE(BM_EraseAll, backend, keyType, valueType)                       \
         ->RangeMultiplier(2)->Range(8, maxRange)
 
-#define REGISTER_STANDARD_ERASES(keyType, valueType, maxRange)                         \
-    REGISTER_ERASE_BENCHMARK(Backend::StdMap, keyType, valueType, maxRange);            \
-    REGISTER_ERASE_BENCHMARK(Backend::StdUnorderedMap, keyType, valueType, maxRange)
+#define REGISTER_LOAD_AND_CHURN_BENCHMARKS(backend, keyType, valueType, maxRange) \
+    BENCHMARK_TEMPLATE(BM_FindHitAtLoad, backend, keyType, valueType, 50)         \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_FindHitAtLoad, backend, keyType, valueType, 75)         \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_FindHitAtLoad, backend, keyType, valueType, 85)         \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+                                                                                    \
+    BENCHMARK_TEMPLATE(BM_FindMissAtLoad, backend, keyType, valueType, 50)        \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_FindMissAtLoad, backend, keyType, valueType, 75)        \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_FindMissAtLoad, backend, keyType, valueType, 85)        \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+                                                                                    \
+    BENCHMARK_TEMPLATE(BM_InsertRemoveCycle, backend, keyType, valueType, 50)     \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_InsertRemoveCycle, backend, keyType, valueType, 75)     \
+        ->RangeMultiplier(2)->Range(16, maxRange);                                 \
+    BENCHMARK_TEMPLATE(BM_InsertRemoveCycle, backend, keyType, valueType, 85)     \
+        ->RangeMultiplier(2)->Range(16, maxRange)
 
-#define REGISTER_ALL_BACKENDS(keyType, valueType, maxRange)                             \
-    REGISTER_COMMON_MAP_BENCHMARKS(Backend::StdMap, keyType, valueType, maxRange);      \
+// Replace REGISTER_ALL_BACKENDS with this version. The three new workloads are
+// now registered for every backend/key/value combination using that combination's
+// existing maxRange as its compile-time LoadCapacity.
+#define REGISTER_ALL_BACKENDS(keyType, valueType, maxRange)                              \
+    REGISTER_COMMON_MAP_BENCHMARKS(Backend::StdMap, keyType, valueType, maxRange);       \
     REGISTER_COMMON_MAP_BENCHMARKS(Backend::StdUnorderedMap, keyType, valueType, maxRange); \
     REGISTER_COMMON_MAP_BENCHMARKS(Backend::HuhMap, keyType, valueType, maxRange);      \
-    REGISTER_ITERATION_BENCHMARK(Backend::StdMap, keyType, valueType, maxRange);       \
-    REGISTER_ITERATION_BENCHMARK(Backend::StdUnorderedMap, keyType, valueType, maxRange)
+                                                                                          \
+    REGISTER_LOAD_AND_CHURN_BENCHMARKS(Backend::StdMap, keyType, valueType, maxRange);   \
+    REGISTER_LOAD_AND_CHURN_BENCHMARKS(Backend::StdUnorderedMap, keyType, valueType, maxRange); \
+    REGISTER_LOAD_AND_CHURN_BENCHMARKS(Backend::HuhMap, keyType, valueType, maxRange);  \
+                                                                                          \
+    REGISTER_ERASE_BENCHMARK(Backend::StdMap, keyType, valueType, maxRange);             \
+    REGISTER_ERASE_BENCHMARK(Backend::StdUnorderedMap, keyType, valueType, maxRange);    \
+    REGISTER_ERASE_BENCHMARK(Backend::HuhMap, keyType, valueType, maxRange);             \
+                                                                                          \
+    REGISTER_ITERATION_BENCHMARK(Backend::StdMap, keyType, valueType, maxRange);         \
+    REGISTER_ITERATION_BENCHMARK(Backend::StdUnorderedMap, keyType, valueType, maxRange); \
+    REGISTER_ITERATION_BENCHMARK(Backend::HuhMap, keyType, valueType, maxRange)
 
 // Integer keys: inexpensive hashing and comparison.
 REGISTER_ALL_BACKENDS(int, int, 8 << 15);
@@ -644,74 +858,5 @@ REGISTER_ALL_BACKENDS(CompositeKey, int, 8 << 11);
 REGISTER_ALL_BACKENDS(CompositeKey, Simple, 8 << 11);
 REGISTER_ALL_BACKENDS(CompositeKey, Complex, 8 << 10);
 REGISTER_ALL_BACKENDS(CompositeKey, LargeValue, 8 << 10);
-
-// Standard containers can safely run the erase workload unconditionally.
-REGISTER_STANDARD_ERASES(int, int, 8 << 15);
-REGISTER_STANDARD_ERASES(int, Simple, 8 << 15);
-REGISTER_STANDARD_ERASES(int, Complex, 8 << 12);
-REGISTER_STANDARD_ERASES(int, LargeValue, 8 << 13);
-REGISTER_STANDARD_ERASES(std::string, int, 8 << 12);
-REGISTER_STANDARD_ERASES(std::string, Simple, 8 << 12);
-REGISTER_STANDARD_ERASES(std::string, Complex, 8 << 11);
-REGISTER_STANDARD_ERASES(std::string, LargeValue, 8 << 11);
-REGISTER_STANDARD_ERASES(SmallKey, int, 8 << 15);
-REGISTER_STANDARD_ERASES(SmallKey, Simple, 8 << 15);
-REGISTER_STANDARD_ERASES(SmallKey, Complex, 8 << 12);
-REGISTER_STANDARD_ERASES(SmallKey, LargeValue, 8 << 13);
-REGISTER_STANDARD_ERASES(CompositeKey, int, 8 << 11);
-REGISTER_STANDARD_ERASES(CompositeKey, Simple, 8 << 11);
-REGISTER_STANDARD_ERASES(CompositeKey, Complex, 8 << 10);
-REGISTER_STANDARD_ERASES(CompositeKey, LargeValue, 8 << 10);
-
-// Do not enable until tombstoned objects are also destroyed during rehash and
-// Map destruction; otherwise this workload leaks mapped objects and keys.
-#define REGISTER_HUH_ERASE(keyType, valueType, maxRange)                              \
-    REGISTER_ERASE_BENCHMARK(Backend::HuhMap, keyType, valueType, maxRange)
-REGISTER_HUH_ERASE(int, int, 8 << 15);
-REGISTER_HUH_ERASE(int, Simple, 8 << 15);
-REGISTER_HUH_ERASE(int, Complex, 8 << 12);
-REGISTER_HUH_ERASE(int, LargeValue, 8 << 13);
-REGISTER_HUH_ERASE(std::string, int, 8 << 12);
-REGISTER_HUH_ERASE(std::string, Simple, 8 << 12);
-REGISTER_HUH_ERASE(std::string, Complex, 8 << 11);
-REGISTER_HUH_ERASE(std::string, LargeValue, 8 << 11);
-REGISTER_HUH_ERASE(SmallKey, int, 8 << 15);
-REGISTER_HUH_ERASE(SmallKey, Simple, 8 << 15);
-REGISTER_HUH_ERASE(SmallKey, Complex, 8 << 12);
-REGISTER_HUH_ERASE(SmallKey, LargeValue, 8 << 13);
-REGISTER_HUH_ERASE(CompositeKey, int, 8 << 11);
-REGISTER_HUH_ERASE(CompositeKey, Simple, 8 << 11);
-REGISTER_HUH_ERASE(CompositeKey, Complex, 8 << 10);
-REGISTER_HUH_ERASE(CompositeKey, LargeValue, 8 << 10);
-#undef REGISTER_HUH_ERASE
-
-// Enable these only after fixing HUH::Map::Iterator. These are the direct
-// iteration-speed comparisons against std::map and std::unordered_map.
-#define REGISTER_HUH_ITERATION(keyType, valueType, maxRange)                          \
-    REGISTER_ITERATION_BENCHMARK(Backend::HuhMap, keyType, valueType, maxRange)
-
-REGISTER_HUH_ITERATION(int, int, 8 << 15);
-REGISTER_HUH_ITERATION(int, Simple, 8 << 15);
-REGISTER_HUH_ITERATION(int, Complex, 8 << 12);
-REGISTER_HUH_ITERATION(int, LargeValue, 8 << 13);
-REGISTER_HUH_ITERATION(std::string, int, 8 << 12);
-REGISTER_HUH_ITERATION(std::string, Simple, 8 << 12);
-REGISTER_HUH_ITERATION(std::string, Complex, 8 << 11);
-REGISTER_HUH_ITERATION(std::string, LargeValue, 8 << 11);
-REGISTER_HUH_ITERATION(SmallKey, int, 8 << 15);
-REGISTER_HUH_ITERATION(SmallKey, Simple, 8 << 15);
-REGISTER_HUH_ITERATION(SmallKey, Complex, 8 << 12);
-REGISTER_HUH_ITERATION(SmallKey, LargeValue, 8 << 13);
-REGISTER_HUH_ITERATION(CompositeKey, int, 8 << 11);
-REGISTER_HUH_ITERATION(CompositeKey, Simple, 8 << 11);
-REGISTER_HUH_ITERATION(CompositeKey, Complex, 8 << 10);
-REGISTER_HUH_ITERATION(CompositeKey, LargeValue, 8 << 10);
-#undef REGISTER_HUH_ITERATION
-
-#undef REGISTER_ALL_BACKENDS
-#undef REGISTER_ITERATION_BENCHMARK
-#undef REGISTER_ERASE_BENCHMARK
-#undef REGISTER_STANDARD_ERASES
-#undef REGISTER_COMMON_MAP_BENCHMARKS
 
 BENCHMARK_MAIN();
