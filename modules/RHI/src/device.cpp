@@ -11,8 +11,7 @@
 #include <HUH/RHI/shader.h>
 #include <HUH/RHI/swapchain.h>
 
-namespace HUH {
-namespace RHI {
+namespace HUH::RHI {
 void Device::Destroy() {
     for (MemoryAllocator* memoryAllocator : m_createdMemoryAllocators) {
         memoryAllocator->Destroy();
@@ -55,7 +54,6 @@ Queue* Device::GetQueue(const size_t index) const {
 
 Device::~Device() {
 }
-}// namespace RHI
 
 std::string ToString(const RHI::Device::Type inEnum) {
     switch (inEnum) {
@@ -92,4 +90,4 @@ std::string ToString(const RHI::Device::Vendor inEnum) {
             return "Unknown";
     }
 }
-}// namespace HUH
+}// namespace HUH::RHI

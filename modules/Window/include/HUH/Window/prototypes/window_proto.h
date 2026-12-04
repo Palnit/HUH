@@ -173,5 +173,3 @@ protected:
 HUH_WINDOW_API std::string ToString(KeyBindings key);
 
 }// namespace HUH
-
-HUH_ENUM_FORMATER(HUH::KeyBindings)

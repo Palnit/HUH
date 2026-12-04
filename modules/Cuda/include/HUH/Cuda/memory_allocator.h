@@ -1,6 +1,7 @@
 #pragma once
 
 #include <HUH/RHI/device.h>
+#include <HUH/Types/map.h>
 #include <cuda_runtime.h>
 #include <driver_types.h>
 
@@ -60,7 +61,6 @@ public:
     HUH_NODISCARD void* MapRHIBuffer(HUH::RHI::Buffer* Buffer);
 
     struct Allocation {
-        HUH::RHI::Buffer::SharedMemoryInfo::PlatformHandle PlatformHandle;
         cudaExternalMemory_t ExternalMemory = nullptr;
 
         HUH_NODISCARD void* MapMemory(const HUH::RHI::Buffer::SharedMemoryInfo& Shm) const;
@@ -68,7 +68,7 @@ public:
     ~MemoryAllocator();
 
 protected:
-    std::vector<Allocation> m_allocations;
+    HUH::Map<HUH::RHI::PlatformHandle, Allocation> m_allocations;
 };
 
 }// namespace HUH::Cuda

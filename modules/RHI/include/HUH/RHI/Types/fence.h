@@ -16,7 +16,7 @@ public:
     virtual bool Wait(Uint64 timeout) = 0;
     virtual void Reset() = 0;
 #ifdef HUH_USE_CUDA
-    virtual Buffer::SharedMemoryInfo GetSharedMemory() = 0;
+    virtual PlatformHandle GetPlatformHandle() = 0;
 #endif
 
 protected:

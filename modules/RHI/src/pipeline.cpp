@@ -3,10 +3,9 @@
 
 #include <HUH/enum_helper.h>
 
-namespace HUH {
-namespace RHI {}
+namespace HUH::RHI {
 
-void RHI::Pipeline::Destroy() {
+void Pipeline::Destroy() {
     for (Buffer* buffer : m_createdBuffers) {
         buffer->Destroy();
         delete buffer;
@@ -17,7 +16,7 @@ void RHI::Pipeline::Destroy() {
     }
 }
 
-bool RHI::Pipeline::DestroyBuffer(Buffer* buffer) {
+bool Pipeline::DestroyBuffer(Buffer* buffer) {
     if (buffer == nullptr) {
         return true;
     }
@@ -26,7 +25,7 @@ bool RHI::Pipeline::DestroyBuffer(Buffer* buffer) {
     return true;
 }
 
-bool RHI::Pipeline::DestroyImage(Image* buffer) {
+bool Pipeline::DestroyImage(Image* buffer) {
     if (buffer == nullptr) {
         return true;
     }
@@ -35,60 +34,60 @@ bool RHI::Pipeline::DestroyImage(Image* buffer) {
     return true;
 }
 
-std::string ToString(RHI::Pipeline::Stages type) {
+std::string ToString(Pipeline::Stages type) {
     std::string result = "";
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::Unknown)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::Unknown)) {
         result += "Unknown | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::TopOfPipe)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::TopOfPipe)) {
         result += "TopOfPipe | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::DrawIndirect)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::DrawIndirect)) {
         result += "DrawIndirect | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::VertexInput)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::VertexInput)) {
         result += "VertexInput | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::VertexShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::VertexShader)) {
         result += "VertexShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::TessellationControlShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::TessellationControlShader)) {
         result += "TessellationControlShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::TessellationEvaluationShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::TessellationEvaluationShader)) {
         result += "TessellationEvaluationShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::GeometryShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::GeometryShader)) {
         result += "GeometryShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::FragmentShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::FragmentShader)) {
         result += "FragmentShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::EarlyFragmentTests)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::EarlyFragmentTests)) {
         result += "EarlyFragmentTests | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::LateFragmentTests)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::LateFragmentTests)) {
         result += "LateFragmentTests | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::ColorAttachmentOutput)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::ColorAttachmentOutput)) {
         result += "ColorAttachmentOutput | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::ComputeShader)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::ComputeShader)) {
         result += "ComputeShader | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::Transfer)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::Transfer)) {
         result += "Transfer | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::BottomOfPipe)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::BottomOfPipe)) {
         result += "BottomOfPipe | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::Host)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::Host)) {
         result += "Host | ";
     }
-    if (HUH::CheckFlag(type, RHI::Pipeline::Stages::AllGraphics)) {
+    if (HUH::CheckFlag(type, Pipeline::Stages::AllGraphics)) {
         result += "AllGraphics | ";
     }
     result = result.substr(0, result.size() - 3);
     return result;
 }
-}// namespace HUH
+}// namespace HUH::RHI

@@ -3,12 +3,13 @@
 #include <HUH/RHI/dynamic_rhi.h>
 
 #include "HUH/RHI/shader.h"
+#include "HUH/enum_metadata.h"
 
-#include <iostream>
-#include <HUH/RHI/rhi_module.h>
-#include <HUH/logging.h>
 #include <HUH/RHI/device.h>
+#include <HUH/RHI/rhi_module.h>
 #include <HUH/RHI/swapchain.h>
+#include <HUH/logging.h>
+#include <iostream>
 
 namespace HUH {
 namespace RHI {
@@ -48,23 +49,6 @@ void DynamicRHI::Destroy() {
         delete device;
     }
 }
+
 }// namespace RHI
-
-std::string ToString(RHI::Format in_enum) {
-    switch (in_enum) {
-        case RHI::Format::Unknown:
-            return "Unknown";
-        case RHI::Format::R8G8B8A8_UNORM:
-            return "R8G8B8A8_UNORM";
-        case RHI::Format::R8G8B8A8_SRGB:
-            return "R8G8B8A8_SRGB";
-        case RHI::Format::B8G8R8A8_UNORM:
-            return "B8G8R8A8_UNORM";
-        case RHI::Format::B8G8R8A8_SRGB:
-            return "B8G8R8A8_SRGB";
-        default:
-            return "Unknown";
-    }
-}
-
 }// namespace HUH

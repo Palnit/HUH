@@ -1,5 +1,5 @@
-#include <HUH/lib_defines.h>
 #include <HUH/Cuda/stream.h>
+#include <HUH/lib_defines.h>
 
 #include "HUH/Cuda/definitions.h"
 
@@ -14,7 +14,7 @@ Stream::Stream() {
 }
 
 void Stream::WaitFence(HUH::RHI::Fence* fence) {
-    auto semaphore = GetSemaphore(fence->GetSharedMemory().Handle);
+    auto semaphore = GetSemaphore(fence->GetPlatformHandle());
     if (!semaphore) {
         HUH_WLOG(LogCuda, "No semaphore found for wait operation")
         return;
@@ -26,7 +26,7 @@ void Stream::WaitFence(HUH::RHI::Fence* fence) {
 }
 
 void Stream::SignalFence(HUH::RHI::Fence* fence) {
-    auto semaphore = GetSemaphore(fence->GetSharedMemory().Handle);
+    auto semaphore = GetSemaphore(fence->GetPlatformHandle());
     if (!semaphore) {
         HUH_WLOG(LogCuda, "No semaphore found for Signal operation")
         return;
@@ -47,25 +47,23 @@ Stream::~Stream() {
     }
 }
 
-cudaExternalSemaphore_t Stream::GetSemaphore(HUH::RHI::Buffer::SharedMemoryInfo::PlatformHandle Handle) {
-    // for (auto& info : m_fenceHandlers) {
-    //     if (info.Handle == Handle) {
-    //         return info.CudaSemaphore;
-    //     }
-    // }
+cudaExternalSemaphore_t Stream::GetSemaphore(HUH::RHI::PlatformHandle&& Handle) {
+    auto result = m_fences.Find(Handle);
+    if (!result) {
+        return *result;
+    }
     cudaExternalSemaphoreHandleDesc desc{};
 #if defined(HUH_LINUX)
     desc.type = cudaExternalSemaphoreHandleTypeOpaqueFd;
     desc.handle.fd = Handle.Fd;
 #elif defined(HUH_WIN)
 #endif
-    SemaphoreInfo info{};
-    HUH_CUDA_ERR(cudaImportExternalSemaphore(&info.CudaSemaphore, &desc)) {
+    cudaExternalSemaphore_t info{};
+    HUH_CUDA_ERR(cudaImportExternalSemaphore(&info, &desc)) {
         HUH_ELOG(LogCuda, "Importin external memory err: {}", err);
     }
-    info.Handle = Handle;
-    m_fenceHandlers.push_back(info);
-    return info.CudaSemaphore;
+    Handle.Deleter.Reset();
+    return m_fences.FindOrAdd(std::move(Handle), info);
 }
 
 }// namespace HUH::Cuda

@@ -10,11 +10,10 @@ void* MemoryAllocator::MapRHIBuffer(HUH::RHI::Buffer* Buffer) {
         return nullptr;
     }
     auto Shm = Buffer->GetSharedMemory();
-    for (auto& alloc : m_allocations) {
-        if (alloc.PlatformHandle == Shm.Handle) {
-            return alloc.MapMemory(Shm);
-        }
+    if (auto result = m_allocations.Find(Shm.Handle)) {
+        return result->MapMemory(Shm);
     }
+
     Allocation allocation;
     cudaExternalMemoryHandleDesc externalMemoryHandleDesc = {
 #if defined(HUH_LINUX)
@@ -28,8 +27,8 @@ void* MemoryAllocator::MapRHIBuffer(HUH::RHI::Buffer* Buffer) {
         HUH_ELOG(LogCuda, "Error during Mapping of external memory: {}")
         return nullptr;
     }
-    allocation.PlatformHandle = Shm.Handle;
-    m_allocations.push_back(allocation);
+    Shm.Handle.Deleter.Reset();
+    m_allocations.Add(std::move(Shm.Handle), allocation);
     return allocation.MapMemory(Shm);
 }
 
@@ -48,7 +47,7 @@ void* MemoryAllocator::Allocation::MapMemory(const HUH::RHI::Buffer::SharedMemor
 }
 
 MemoryAllocator::~MemoryAllocator() {
-    for (auto& allocation : m_allocations) {
+    for (auto& [key, allocation] : m_allocations) {
         HUH_CUDA_ERR(cudaDestroyExternalMemory(allocation.ExternalMemory)) {
             HUH_ELOG(LogCuda, "Error while destroying External memory: {}", err)
         }

@@ -1,10 +1,12 @@
 #pragma once
 
 #include "HUH/RHI/Types/buffer.h"
+#include "HUH/RHI/types.h"
 
 #include <HUH/RHI/memory_allocator.h>
 #include <HUH/RHI/vulkan/fwd.h>
 #include <HUH/RHI/vulkan/vulkan_defines.h>
+#include <map>
 
 #include <HUH/types.h>
 
@@ -20,22 +22,16 @@ public:
     bool Free(Buffer* buffer) override;
     bool Free(Image* buffer) override;
 
-    struct MemoryBlock {
-        Uint32 Offset = 0;
-        Uint32 Size = 0;
-    };
-
-    struct Allocation {
+    struct Allocation : public MemoryAllocator::Allocation {
         friend class VulkanBuffer;
         VkDeviceMemory Memory = nullptr;
 
-        MemoryBlock Allocate(Uint32 size, Uint32 alignment);
-        ~Allocation();
-        bool Free(MemoryBlock block);
+        MemoryBlock Allocate(Uint32 size, Uint32 alignment) override;
+        ~Allocation() override;
+        bool Free(MemoryBlock block) override;
 
-        Buffer::SharedMemoryInfo::PlatformHandle GetPlatformHandle();
+        PlatformHandle GetPlatformHandle() override;
 
-        Buffer::SharedMemoryInfo::PlatformHandle Handle;
         std::vector<MemoryBlock> FreeBlocks;
         Uint32 FullSize = 0;
         VulkanMemoryAllocator* m_parent = nullptr;

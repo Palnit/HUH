@@ -252,7 +252,7 @@ Swapchain* VulkanDevice::CreateSwapchain(Window& window) {
         VkSurfaceKHR surface;
         if (const auto err = HUH::vkCreateWaylandSurfaceKHR(m_parent->m_instance, &createInfoKHR, nullptr, &surface);
             err != VK_SUCCESS) {
-            HUH_ELOG(LogVulkanRHI, "Vulkan surface creation failed: {}", HUH::ToString(err))
+            HUH_ELOG(LogVulkanRHI, "Vulkan surface creation failed: {}", err)
         }
         m_createdSwapchains.Emplace(new VulkanSwapchain(this, &window, surface, m_parent));
         return m_createdSwapchains.back();

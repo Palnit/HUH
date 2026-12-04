@@ -20,6 +20,8 @@ set(CORE_HEADER_FILE
         ${CORE_INC_PATH}/Types/iterators.h
         ${CORE_INC_PATH}/Types/map.h
         ${CORE_INC_PATH}/hash.h
+        ${CORE_INC_PATH}/macro_programing.h
+        ${CORE_INC_PATH}/enum_metadata.h
 )
 set(CORE_SOURCE_FILES
         src/logging.cpp

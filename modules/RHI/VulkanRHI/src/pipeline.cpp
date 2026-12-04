@@ -458,7 +458,7 @@ Buffer* VulkanPipeline::CreateBuffer(Buffer::Type type, Uint64 Size) {
 #endif
 
     if (auto err = HUH::vkCreateBuffer(*m_device, &bufferCreateInfo, nullptr, &buffer); err != VK_SUCCESS) {
-        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", HUH::ToString(err))
+        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", err)
     }
     m_createdBuffers.push_back(new VulkanBuffer(Size, buffer, m_device));
     return m_createdBuffers.back();
@@ -489,7 +489,7 @@ Buffer* VulkanPipeline::CreateBuffer(Buffer::Type type, Uint64 Size, Uint64 Bind
 #endif
 #endif
     if (auto err = HUH::vkCreateBuffer(*m_device, &bufferCreateInfo, nullptr, &buffer); err != VK_SUCCESS) {
-        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", HUH::ToString(err))
+        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", err)
         return nullptr;
     }
     auto vk_buffer = new VulkanBuffer(Size, buffer, m_device);
@@ -546,7 +546,7 @@ HUH::RHI::Image* VulkanPipeline::CreateImage(Image::Type type, const HUH::Vector
 #endif
 
     if (auto err = HUH::vkCreateImage(*m_device, &imageCreateInfo, nullptr, &vk_tempImage); err != VK_SUCCESS) {
-        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", HUH::ToString(err))
+        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", err)
         return nullptr;
     }
     auto vk_image = new VulkanImage(m_device, vk_tempImage, true);
@@ -581,7 +581,7 @@ HUH::RHI::Image* VulkanPipeline::CreateImage(Image::Type type, const HUH::Vector
 #endif
 
     if (auto err = HUH::vkCreateImage(*m_device, &imageCreateInfo, nullptr, &vk_tempImage); err != VK_SUCCESS) {
-        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", HUH::ToString(err))
+        HUH_ELOG(LogVulkanRHI, "Vulkan buffer creation failed: {}", err)
         return nullptr;
     }
     auto vk_image = new VulkanImage(m_device, vk_tempImage, true);

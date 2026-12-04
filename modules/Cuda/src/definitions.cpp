@@ -1,6 +1,5 @@
 #include <HUH/Cuda/definitions.h>
 
-namespace HUH {
 std::string ToString(cudaError_t err) {
     switch (err) {
         case cudaSuccess:
@@ -539,4 +538,3 @@ std::string ToString(nvJitLinkResult err) {
             return "Unknown error";
     }
 }
-}// namespace HUH

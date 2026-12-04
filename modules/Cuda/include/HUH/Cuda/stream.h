@@ -1,9 +1,11 @@
 #pragma once
 
+#include "HUH/Types/map.h"
+
 #include <HUH/RHI/Types/fence.h>
-#include <driver_types.h>
 #include <HUH/definitions.h>
 #include <HUH/lib_defines.h>
+#include <driver_types.h>
 
 namespace HUH::Cuda {
 class HUH_CUDA_API Stream {
@@ -16,11 +18,7 @@ public:
 
 protected:
     cudaStream_t m_stream = nullptr;
-    cudaExternalSemaphore_t GetSemaphore(HUH::RHI::Buffer::SharedMemoryInfo::PlatformHandle);
-    struct SemaphoreInfo {
-        HUH::RHI::Buffer::SharedMemoryInfo::PlatformHandle Handle;
-        cudaExternalSemaphore_t CudaSemaphore;
-    };
-    std::vector<SemaphoreInfo> m_fenceHandlers;
+    cudaExternalSemaphore_t GetSemaphore(HUH::RHI::PlatformHandle&& Handle);
+    Map<HUH::RHI::PlatformHandle, cudaExternalSemaphore_t> m_fences;
 };
 }// namespace HUH::Cuda

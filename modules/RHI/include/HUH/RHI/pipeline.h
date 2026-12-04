@@ -73,10 +73,10 @@ protected:
     std::vector<Buffer*> m_createdBuffers;
     std::vector<Image*> m_createdImages;
 };
-}// namespace RHI
+
 std::string HUH_RHI_API ToString(RHI::Pipeline::Stages stage);
+}// namespace RHI
 }// namespace HUH
 
 HUH_ENUM_BIT_OPERATORS(HUH::RHI::Pipeline::Stages);
 HUH_ENUM_CLASS_EQUAL_OPERATOR(HUH::RHI::Pipeline::Stages);
-HUH_ENUM_FORMATER(HUH::RHI::Pipeline::Stages);

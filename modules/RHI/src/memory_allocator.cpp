@@ -2,7 +2,7 @@
 #include <HUH/enum_helper.h>
 
 namespace HUH {
-namespace RHI {}
+namespace RHI {
 std::string ToString(RHI::MemoryAllocator::Type type) {
     std::string result = "";
     if (HUH::CheckFlag(type, RHI::MemoryAllocator::Type::Device)) {
@@ -14,4 +14,5 @@ std::string ToString(RHI::MemoryAllocator::Type type) {
     result = result.substr(0, result.size() - 3);
     return result;
 }
+}// namespace RHI
 }// namespace HUH

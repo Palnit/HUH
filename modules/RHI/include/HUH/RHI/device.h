@@ -66,12 +66,8 @@ protected:
     HUH::Array<MemoryAllocator*> m_createdMemoryAllocators;
     HUH::Array<RenderPass*> m_createdRenderPasses;
 };
-}// namespace RHI
-
 std::string HUH_RHI_API ToString(RHI::Device::Type inEnum);
 std::string HUH_RHI_API ToString(RHI::Device::Vendor inEnum);
+}// namespace RHI
 
 }// namespace HUH
-
-HUH_ENUM_FORMATER(HUH::RHI::Device::Type)
-HUH_ENUM_FORMATER(HUH::RHI::Device::Vendor)

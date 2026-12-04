@@ -108,10 +108,12 @@ struct AllocationState {
 struct CountingAllocator {
     std::shared_ptr<AllocationState> state = std::make_shared<AllocationState>();
 
+    static constexpr size_t DefaultAlignment = alignof(std::max_align_t);
+
     CountingAllocator() = default;
     explicit CountingAllocator(std::shared_ptr<AllocationState> s) : state(std::move(s)) {}
 
-    void* Allocate(std::size_t bytes) {
+    void* Allocate(std::size_t bytes, const size_t alignment = DefaultAlignment) {
         if (state->failNextAllocation) {
             state->failNextAllocation = false;
             throw std::bad_alloc();
@@ -125,9 +127,11 @@ struct CountingAllocator {
         return p;
     }
 
-    HUH_FORCE_INLINE static void* Reallocate(void* ptr, const size_t size) { return std::realloc(ptr, size); }
+    HUH_FORCE_INLINE static void* Reallocate(void* ptr, const size_t size, const size_t alignment = DefaultAlignment) {
+        return std::realloc(ptr, size);
+    }
 
-    void Deallocate(void* p) noexcept {
+    void Deallocate(void* p, const size_t alignment = DefaultAlignment) noexcept {
         if (p != nullptr) {
             ++state->deallocations;
             --state->outstanding;

@@ -17,7 +17,7 @@ public:
     operator VkSemaphore() const { return m_semaphore; }
 
 #ifdef HUH_USE_CUDA
-    Buffer::SharedMemoryInfo GetSharedMemory() override;
+    PlatformHandle GetPlatformHandle() override;
 #endif
 
     operator VkFence();
@@ -26,8 +26,6 @@ public:
 protected:
     void CreateFence(VkFenceCreateFlags flags);
     void CreateSemaphore();
-
-    Buffer::SharedMemoryInfo m_handle{};
 
     explicit VulkanFence(VulkanDevice* device);
     ~VulkanFence() override;

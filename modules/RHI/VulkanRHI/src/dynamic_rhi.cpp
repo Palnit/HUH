@@ -94,7 +94,7 @@ bool VulkanDynamicRHI::Init() {
         .ppEnabledExtensionNames = requiredExtensions.data(),
     };
     if (const auto error = HUH::vkCreateInstance(&createInfo, nullptr, &m_instance); error != VK_SUCCESS) {
-        HUH_LOG(LogVulkanRHI, Logging::Level::Log, "Vulkan Instance creation failed: {}", HUH::ToString(error))
+        HUH_LOG(LogVulkanRHI, Logging::Level::Log, "Vulkan Instance creation failed: {}", error)
         return false;
     }
 

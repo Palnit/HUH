@@ -218,15 +218,6 @@ VulkanMemoryAllocator::MemoryBlock VulkanMemoryAllocator::Allocation::Allocate(U
 }
 
 VulkanMemoryAllocator::Allocation::~Allocation() {
-    if (Handle.IsValid()) {
-#ifdef HUH_LINUX
-        if (!Handle.Managed) {
-            HUH_ILOG(LogVulkanRHI, "Destroying Memory Allocation FD: {}", Handle.Fd);
-            close(Handle.Fd);
-        }
-#elifdef HUH_WIN
-#endif
-    }
 }
 
 bool VulkanMemoryAllocator::Allocation::Free(MemoryBlock block) {
@@ -251,28 +242,34 @@ bool VulkanMemoryAllocator::Allocation::Free(MemoryBlock block) {
     return true;
 }
 
-Buffer::SharedMemoryInfo::PlatformHandle VulkanMemoryAllocator::Allocation::GetPlatformHandle() {
-    if (Handle.IsValid()) {
-        return Handle;
-    }
+PlatformHandle VulkanMemoryAllocator::Allocation::GetPlatformHandle() {
+    PlatformHandle handle;
+    handle = this;
+    handle.Deleter.Bind([](PlatformHandle& Handle) {
+#ifdef HUH_LINUX
+        HUH_ILOG(LogVulkanRHI, "Destroying Memory Allocation FD: {}", Handle.Fd);
+        close(Handle.Fd);
+#elifdef HUH_WIN
+#endif
+    });
 #ifdef HUH_LINUX
     VkMemoryGetFdInfoKHR getFdInfo = {.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
                                       .pNext = nullptr,
                                       .memory = Memory,
                                       .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
-    HUH_VULKAN_ERR(HUH::vkGetMemoryFdKHR(*m_parent->m_device, &getFdInfo, &Handle.Fd)) {
+    HUH_VULKAN_ERR(HUH::vkGetMemoryFdKHR(*m_parent->m_device, &getFdInfo, &handle.Fd)) {
         HUH_ELOG(LogVulkanRHI, "Error During Shared Memory Export: {}", err)
     }
 #elifdef HUH_WIN
 #endif
-    return Handle;
+    return handle;
 }
 
 VulkanMemoryAllocator::VulkanMemoryAllocator(VulkanDevice* device) : m_device(device) {
 }
 
 VulkanMemoryAllocator::~VulkanMemoryAllocator() {
-    for (auto [type, vec] : m_deviceMemoryTypeMap) {
+    for (const auto& [type, vec] : m_deviceMemoryTypeMap) {
         for (auto alloc : vec) {
             HUH::vkFreeMemory(*m_device, alloc->Memory, nullptr);
             delete alloc;

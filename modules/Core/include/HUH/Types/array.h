@@ -161,7 +161,7 @@ public:
 
     Array& operator=(Array&& other) noexcept {
         DefaultDestruct(m_data, m_size);
-        m_allocator.Deallocate(m_data);
+        m_allocator.Deallocate(m_data, alignof(Type));
         m_size = other.m_size;
         m_max = other.m_max;
         m_data = std::move(other.m_data);
@@ -187,7 +187,7 @@ public:
 
     ~Array() {
         DefaultDestruct(m_data, m_size);
-        m_allocator.Deallocate(m_data);
+        m_allocator.Deallocate(m_data, alignof(Type));
     }
 
     using ForwardIterator = Iterator<Type, false>;
@@ -282,10 +282,10 @@ public:
         assert(count >= 1);
 
         m_max += count;
-        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * m_max));
+        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * m_max, alignof(Type)));
         DefaultMove<Type>(tmp, m_data, index);
         DefaultMove<Type>((tmp + index + count), (m_data + index), m_size - index);
-        m_allocator.Deallocate(m_data);
+        m_allocator.Deallocate(m_data, alignof(Type));
         m_data = tmp;
         m_size += count;
     }
@@ -419,9 +419,9 @@ private:
     }
 
     HUH_FORCE_INLINE void ResizeAllocator(const size_t newMax) {
-        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * newMax));
+        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * newMax, alignof(Type)));
         DefaultMove<Type>(tmp, m_data, m_size);
-        m_allocator.Deallocate(m_data);
+        m_allocator.Deallocate(m_data, alignof(Type));
         m_max = newMax;
         m_data = tmp;
     }
@@ -429,11 +429,11 @@ private:
     template<typename... Args>
         requires(std::constructible_from<Type, Args...>)
     HUH_FORCE_INLINE size_t ResizeAllocatorConstruct(const size_t newMax, Args&&... args) {
-        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * newMax));
+        auto tmp = static_cast<Type*>(m_allocator.Allocate(sizeof(Type) * newMax, alignof(Type)));
         DefaultMove<Type>(tmp, m_data, m_size);
         auto ptr = tmp + m_size;
         (void)new (ptr) Type(std::forward<Args>(args)...);
-        m_allocator.Deallocate(m_data);
+        m_allocator.Deallocate(m_data, alignof(Type));
         m_max = newMax;
         m_data = tmp;
         return m_size++;

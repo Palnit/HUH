@@ -15,5 +15,6 @@ class Fence;
 class Barrier;
 class Buffer;
 class RenderPass;
+struct PlatformHandle;
 
 }// namespace HUH::RHI

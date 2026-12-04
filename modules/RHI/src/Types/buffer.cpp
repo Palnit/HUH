@@ -9,7 +9,6 @@ namespace HUH {
 namespace RHI {
 Buffer::Buffer(Uint64 size) : m_size(size) {
 }
-}// namespace RHI
 
 std::string ToString(RHI::Buffer::Type type) {
     std::string result = "";
@@ -31,4 +30,5 @@ std::string ToString(RHI::Buffer::Type type) {
     result = result.substr(0, result.size() - 3);
     return result;
 }
+}// namespace RHI
 }// namespace HUH

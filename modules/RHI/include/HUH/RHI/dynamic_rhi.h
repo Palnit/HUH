@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HUH/Types/array.h"
+#include "HUH/enum_metadata.h"
 
 #include <HUH/RHI/fwd.h>
 #include <HUH/RHI/types.h>
@@ -37,6 +38,4 @@ protected:
 };
 
 }// namespace RHI
-
-std::string ToString(RHI::Format in_enum);
 }// namespace HUH

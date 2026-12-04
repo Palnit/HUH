@@ -1,14 +1,14 @@
 #include "HUH/logging.h"
 
-#include <atomic>
-#include <HUH/types.h>
 #include <HUH/definitions.h>
+#include <HUH/types.h>
+#include <atomic>
 
 #include <HUH/event.h>
 
 namespace HUH {
 
-std::atomic<Uint64> HUH_CORE_API s_next_event_id = 0;
+static std::atomic<Uint64> s_next_event_id = 0;
 
 Uint64 EventHandler::GetNextEventId() {
     ++s_next_event_id;

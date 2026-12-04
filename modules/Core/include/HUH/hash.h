@@ -18,4 +18,10 @@ HUH_NODISCARD HUH_CONSTEXPR_FORCE HUH::Uint64 Hash(const std::string& element, c
     return rapidhash_withSeed(element.data(), element.size(), seed);
 }
 
+template<HUH::Pointer T>
+HUH_NODISCARD HUH_CONSTEXPR_FORCE HUH::Uint64 Hash(const T element, const size_t seed = 0) {
+    const auto address = reinterpret_cast<uintptr_t>(element);
+    return rapidhash_withSeed(&address, sizeof(address), seed);
+}
+
 }// namespace HUH

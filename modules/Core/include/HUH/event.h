@@ -142,14 +142,16 @@ public:
     }
 
     Event& operator=(Event&& other) noexcept {
-        if (this != &other) {
-            delete m_event;
-
-            m_event = other.m_event;
-            other.m_event = nullptr;
-            m_handler = other.m_handler;
-            other.m_handler = EventHandler();
+        if (this == &other) {
+            return *this;
         }
+
+        delete m_event;
+
+        m_event = other.m_event;
+        other.m_event = nullptr;
+        m_handler = other.m_handler;
+        other.m_handler = EventHandler();
 
         return *this;
     }
@@ -194,6 +196,17 @@ public:
     HUH_FORCE_INLINE RetType operator()(Args... args) const { return m_event->Execute(args...); }
 
     HUH_NODISCARD EventHandler GetHandler() const { return m_handler; }
+
+    HUH_FORCE_INLINE void Reset() {
+        if (m_event) {
+            delete m_event;
+            m_event = nullptr;
+        }
+    }
+
+    HUH_NODISCARD HUH_FORCE_INLINE bool IsValid() const { return m_event != nullptr; }
+
+    HUH_NODISCARD HUH_FORCE_INLINE operator bool() const { return IsValid(); }
 
 private:
     [[no_unique_address]] ICommonEventBase<RetType(Args...)>* m_event = nullptr;

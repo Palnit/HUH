@@ -1,12 +1,9 @@
 #pragma once
 
 #include <HUH/RHI/fwd.h>
-#include <HUH/RHI/types.h>
 #include <HUH/enum_define.h>
-#include <map>
 
-namespace HUH {
-namespace RHI {
+namespace HUH::RHI {
 class HUH_RHI_API MemoryAllocator {
 public:
     friend class Device;
@@ -23,15 +20,25 @@ public:
     virtual bool Free(Image* buffer) = 0;
     virtual void Destroy() = 0;
 
+    struct MemoryBlock {
+        Uint32 Offset = 0;
+        Uint32 Size = 0;
+    };
+
+    struct Allocation {
+        virtual MemoryBlock Allocate(Uint32 size, Uint32 alignment) = 0;
+        virtual bool Free(MemoryBlock block) = 0;
+        virtual ~Allocation() = default;
+
+        virtual PlatformHandle GetPlatformHandle() = 0;
+    };
+
 protected:
     MemoryAllocator() = default;
     virtual ~MemoryAllocator() = default;
 };
-}// namespace RHI
 
 std::string HUH_RHI_API ToString(RHI::MemoryAllocator::Type);
-
-}// namespace HUH
+}// namespace HUH::RHI
 
 HUH_ENUM_BIT_OPERATORS(HUH::RHI::MemoryAllocator::Type);
-HUH_ENUM_FORMATER(HUH::RHI::MemoryAllocator::Type)

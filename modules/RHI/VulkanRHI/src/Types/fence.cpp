@@ -29,23 +29,29 @@ void VulkanFence::Reset() {
     }
 }
 #ifdef HUH_USE_CUDA
-Buffer::SharedMemoryInfo VulkanFence::GetSharedMemory() {
-    // if (m_handle.Handle.IsValid()) {
-    //     return m_handle;
-    // }
+PlatformHandle VulkanFence::GetPlatformHandle() {
     CreateSemaphore();
+    PlatformHandle handle;
+    handle = this;
+    handle.Deleter.Bind([](PlatformHandle& Handle) {
+#ifdef HUH_LINUX
+        HUH_ILOG(LogVulkanRHI, "Destroying Memory Allocation FD: {}", Handle.Fd);
+        close(Handle.Fd);
+#elifdef HUH_WIN
+#endif
+    });
 #if defined(HUH_LINUX)
     VkSemaphoreGetFdInfoKHR semaphoreGetFdInfo{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
         .semaphore = m_semaphore,
         .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT,
     };
-    HUH_VULKAN_ERR(vkGetSemaphoreFdKHR(*m_device, &semaphoreGetFdInfo, &m_handle.Handle.Fd)) {
+    HUH_VULKAN_ERR(vkGetSemaphoreFdKHR(*m_device, &semaphoreGetFdInfo, &handle.Fd)) {
         HUH_ELOG(LogVulkanRHI, "Error During Initialization of Semaphore FD {}", err)
     }
 #elif defined(HUH_WIN)
 #endif
-    return m_handle;
+    return handle;
 }
 #endif
 
@@ -99,15 +105,6 @@ VulkanFence::~VulkanFence() {
     if (m_semaphore) {
         HUH::vkDestroySemaphore(*m_device, m_semaphore, nullptr);
     }
-#ifdef HUH_USE_CUDA
-#ifdef HUH_LINUX
-    if (m_handle.Handle.IsValid()) {
-        close(m_handle.Handle.Fd);
-    }
-#elifdef HUH_WIN
-#endif
-
-#endif
     HUH_ILOG(LogVulkanRHI, "Fence Destroyed")
 }
 
